@@ -24,6 +24,7 @@ import type { ChatMessage, InteractionType } from "@shared/types";
 import { loadLLMConfig } from "../ipc";
 import { ReplayEngine } from "../capture/replay-engine";
 import { formatMCPServerUrl, normalizeMCPListenHost } from "./mcp-server-listen";
+import { isValidBearer } from "./bearer-auth";
 
 interface MCPServerDeps {
   sessionManager: SessionManager;
@@ -108,7 +109,7 @@ export async function initMCPServer(
       // Authentication check (skip OPTIONS preflight)
       if (authEnabled && authToken) {
         const authHeader = req.headers["authorization"];
-        if (authHeader !== `Bearer ${authToken}`) {
+        if (!isValidBearer(authHeader, authToken)) {
           res.writeHead(401, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ error: "Unauthorized: invalid or missing token" }));
           return;
