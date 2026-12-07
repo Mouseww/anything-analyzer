@@ -302,16 +302,6 @@ Thanks to everyone on [LinuxDo](https://linux.do/) for their support!
 
 ---
 
-**需要你确认的几点:**
-1. **积分数字**:代码里只写了"注册赠送积分、每天签到领积分",没有 3000 和 $10 这两个数字,我是按你说的写的。如果有活动期限或上限,建议在文案里注明。签到每天具体送多少,我没写,你补上更有吸引力。
-2. **"约 $10"**:建议保留"约"字,避免汇率或定价变化后失实。
-3. **互推合理性**:如果想让读者更有代入感,可以加一句 Bambao 和接口分析的结合场景(比如"把抓到的接口交给助理写调用代码")。这需要你确认实际体验是顺的,我没验证。
-4. **版本**:对方仓库是桌面端分析工具,可考虑再配一张 `docs/images/v2/zh/hero.gif` 作为头图。
-
-要不要我再出一个更短的 3 行版本(适合放在 README 顶部徽章下方),或者一个英文版?确认后我再用 `gh` 以外的方式帮你提交(本机没有 `gh`,需要的话可以走已连接的 GitHub 连接器)。
-
----
-
 ## Star History
 
 [![Star History Chart](https://api.star-history.com/chart?repos=Mouseww/anything-analyzer&type=date&legend=top-left&sealed_token=ubAtBZiX6zZVGPkbUHr-W8YvpMU3aXgJoWOBiqBNsEUPIL_cElazeGyD6h20cwsWeWbP0cncUSWzrh4bxTTpTf5pAQlvyMGxIA9M0z3UyPeZeo8YR0wo7KJjg7vDukdW77TK0Bat3t-rZ9_oFwA1p-EZGydvVSMmLxMFDo6LsFfVUM4tav6Oh7Ujgqhn)](https://www.star-history.com/?repos=Mouseww%2Fanything-analyzer&type=date&legend=top-left)
