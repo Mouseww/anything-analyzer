@@ -269,6 +269,46 @@ Thanks to everyone on [LinuxDo](https://linux.do/) for their support!
 | <a href="https://bloome.im/app?ref=Mouseww&utm_medium=github&utm_source=Mouseww-anything-analyzer-ivor-202607"><img src="resources/bloome-home.png" width="260" alt="Bloome"></a> | 想用人工智能分析数据？Bloome 让多个 AI 代理（Claude、ChatGPT、DeepSeek 等）在一次对话中协作——无需设置，在云端运行，可在网页和移动设备上使用，而且您可以与整个团队共享已配置的代理。<br>👉 试试 Bloome：**[Bloome_im](https://bloome.im/app?ref=Mouseww&utm_medium=github&utm_source=Mouseww-anything-analyzer-ivor-202607)** |
 | <a href="https://doloffer.com/friend/Pa34D0CG"><img src="resources/doloffer-logo.png" width="180" alt="Doloffer"></a> | **[Doloffer](https://doloffer.com/friend/Pa34D0CG)** — GPT / Claude 真**正版*会员订阅，比官网便宜很多的优惠价，我自己也在用，裂墙推荐。<br>📖 [使用指南](https://github.com/Doloffer-g/guide) \| 🎁 优惠码：`Al8888`（享 9 折） |
 
+---
+我先看一下当前项目的 README 和对方仓库 README 的风格,草案才能贴合事实。
+
+草案如下,放在对方 README 的"相关项目"或结尾处都可以。我没有读到对方 README 的现有结构,所以位置和标题级别你按实际调整。
+
+---
+
+## 🐼 同一作者的另一个项目:Bambao(八宝)
+
+> 一个开源的个人 AI Agent:交代一句,它去做完。电脑、手机、飞书、Telegram 里都能接着管。
+
+如果你在用 Anything Analyzer 分析接口和协议,也许会需要一个能直接动手的 AI 助手。Bambao 就是我做的这个。
+
+**先说清楚:它不是收费项目。**
+- 代码开源(AGPL-3.0),可自托管,本地功能完全免费,不登录也能用。
+- 官方账号和默认网关是**可选的**,只是帮你省掉找 API Key 的麻烦。
+
+**你可以这样用它:**
+- **自定义网关**:内置多种网关预设,也可以填任意兼容的 API 地址和密钥,用自己的中转或私有部署。
+- **订阅直接登录**:Claude Pro/Max、ChatGPT / Codex、GitHub Copilot、SuperGrok、Kimi Code、Gemini CLI 等,走厂商自己的 OAuth 登录页,不用再贴 API Key。
+- **官方网关(可选)**:注册即送 **3000 积分(约 $10 额度)**,每天**签到**还能继续领,开箱即用。
+- **个人助理**:一条长期对话,记得你说过的话,能把活派到具体项目里运行。
+- **聊天软件里找它**:Telegram、飞书、QQ、企业微信。
+- **手机连电脑**:扫码即连,Agent 仍在你的电脑上跑,密钥和文件不出本机。
+- **手机独立运行**:PI生态的首个可以独立在手机环境运行的agent，可以直接作为手机上的AI助手使用。
+- **一群 bot 分工**:写手、评审、主持人协作完成任务。
+- **更安全**:写文件前先问你,发给模型前先做隐私脱敏。
+
+👉 **下载**:https://github.com/Mouseww/Bambao/releases
+⭐ 觉得有用,欢迎给 [Bambao](https://github.com/Mouseww/Bambao) 点个 Star。
+
+---
+
+**需要你确认的几点:**
+1. **积分数字**:代码里只写了"注册赠送积分、每天签到领积分",没有 3000 和 $10 这两个数字,我是按你说的写的。如果有活动期限或上限,建议在文案里注明。签到每天具体送多少,我没写,你补上更有吸引力。
+2. **"约 $10"**:建议保留"约"字,避免汇率或定价变化后失实。
+3. **互推合理性**:如果想让读者更有代入感,可以加一句 Bambao 和接口分析的结合场景(比如"把抓到的接口交给助理写调用代码")。这需要你确认实际体验是顺的,我没验证。
+4. **版本**:对方仓库是桌面端分析工具,可考虑再配一张 `docs/images/v2/zh/hero.gif` 作为头图。
+
+要不要我再出一个更短的 3 行版本(适合放在 README 顶部徽章下方),或者一个英文版?确认后我再用 `gh` 以外的方式帮你提交(本机没有 `gh`,需要的话可以走已连接的 GitHub 连接器)。
 
 ---
 
