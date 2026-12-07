@@ -252,6 +252,36 @@ Thanks to everyone on [LinuxDo](https://linux.do/) for their support!
 
 [<img width="1600" height="800" alt="Infistar 无限星河AI" src="https://github.com/user-attachments/assets/079e8c57-ab4e-461c-b9ed-f56c6bcace09" />](https://www.infistar.cc/register?aff=5NAGNQX3&ref_source=link)<br>
 
+英文版如下,内容和中文版一一对应:
+
+---
+
+## 🐼 Also from the same author: Bambao
+
+> An open-source personal AI agent. Tell it what you want once, and it gets it done. Pick it up again from your desktop, phone, Feishu or Telegram.
+
+If you use Anything Analyzer to dig into APIs and protocols, you may also want an AI assistant that can actually do the work for you. Bambao is that project.
+
+**To be clear up front: it is not a paid product.**
+- It is open source (AGPL-3.0) and self-hostable. All local features are free, and you can use them without signing in.
+- The official account and default gateway are **optional**. They just save you the trouble of finding an API key.
+
+**What you can do with it:**
+- **Custom gateways**: Ships with presets for many providers. You can also enter any compatible API endpoint and key, so your own relay or private deployment works too.
+- **Sign in with your subscription**: Claude Pro/Max, ChatGPT / Codex, GitHub Copilot, SuperGrok, Kimi Code, Gemini CLI and more, through each vendor's own OAuth page. No API key to paste.
+- **Official gateway (optional)**: Sign up and get **3,000 credits (about $10 of usage)**. **Daily check-in** earns you more. It works out of the box.
+- **Personal assistant**: One long-running conversation that remembers what you said and can hand work off to specific projects.
+- **Reach it from chat apps**: Telegram, Feishu, QQ and WeCom.
+- **Phone to desktop**: Scan a QR code to connect. The agent keeps running on your computer, and your keys and files stay on your machine.
+- **Run Agent in Phone**: The first agent in the PI ecosystem that can operate independently in a mobile environment, and can be directly used as an AI assistant on the mobile device.
+- **A team of bots**: A writer, a reviewer and a moderator can split up a task.
+- **Safer by default**: It asks before writing files and masks sensitive data before sending anything to a model.
+
+👉 **Download**: https://github.com/Mouseww/Bambao/releases
+⭐ If you find it useful, a Star on [Bambao](https://github.com/Mouseww/Bambao) would mean a lot.
+
+---
+
 ## Recommended Resources
 | | |
 |:---:|---|
