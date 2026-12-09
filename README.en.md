@@ -90,9 +90,6 @@ All sources are **merged into a single Session**, and AI analyzes them together.
 ## Quick Start
 
 
-### Cloud invocation
-Managed Cloud API（No need for local settings）：https://zerobox.fastmesh.dev/bank/hosted/mouseww__anything-analyzer
-
 ### Download and install
 
 Get the installer for your platform from [Releases](https://github.com/Mouseww/anything-analyzer/releases):
