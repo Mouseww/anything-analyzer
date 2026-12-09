@@ -94,9 +94,6 @@
 
 ## 快速开始
 
-### 云调用  
-托管云API（无需本地配置）：https://zerobox.fastmesh.dev/bank/hosted/mouseww__anything-analyzer
-
 ### 下载安装
 
 从 [Releases](https://github.com/Mouseww/anything-analyzer/releases) 下载对应平台安装包：
