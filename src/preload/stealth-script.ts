@@ -1,302 +1,232 @@
 /**
- * Stealth Script — Injected into page context BEFORE hook-script.
- * Overrides browser APIs to match the fingerprint profile.
+ * Stealth Script - injected into the page's MAIN world before any page script.
  *
- * This file is designed to be stringified and injected via executeJavaScript().
- * The __FINGERPRINT_PROFILE__ placeholder is replaced at injection time.
+ * Design rules (so the patches themselves are not a detection signal):
+ *  1. Only touch a value when it really differs from the native one. A profile
+ *     generated from the real host therefore changes almost nothing.
+ *  2. Patch accessors on the prototype (as the browser does), never as own
+ *     properties of the instance.
+ *  3. Replace functions with Proxies (keeps name/length/prototype behaviour) and
+ *     mask them through ONE patched Function.prototype.toString, so
+ *     fn.toString.toString() also looks native.
+ *  4. No random per-call behaviour: noise is deterministic per profile and never
+ *     mutates the page's own canvas.
+ *  5. No synthetic APIs that real pages do not have (e.g. chrome.runtime.connect)
+ *     and no removed APIs that real Chrome has (e.g. RTCPeerConnection).
+ *
+ * Timezone is intentionally NOT patched in JS: a partial override (Intl only, or
+ * getTimezoneOffset only) disagrees with Date#toString and is trivially detected.
+ * The real system timezone is used.
  */
 
-export function buildStealthScript(profileJson: string): string {
-  // Defensive escaping: ensure JSON can be safely embedded in a JS literal
+export function buildStealthScript(profileJson: string, key: string): string {
   const safeJson = profileJson
     .replace(/\u2028/g, '\\u2028')
     .replace(/\u2029/g, '\\u2029')
     .replace(/<\/script/gi, '<\\/script');
-  return `(function() {
+  return `(function () {
   'use strict';
-  if (window.__stealth_applied__) return;
-  window.__stealth_applied__ = true;
+  var K = Symbol.for(${JSON.stringify(key)});
+  var reg = window[K];
+  if (!reg) { reg = { done: {} }; try { Object.defineProperty(window, K, { value: reg }); } catch (e) {} }
+  if (reg.done.stealth) return;
+  reg.done.stealth = true;
 
-  const profile = ${safeJson};
 
-  // === Utility: make overridden functions look native ===
-  function makeNative(fn, name) {
-    const nativeToString = function() { return 'function ' + name + '() { [native code] }'; };
-    Object.defineProperty(nativeToString, 'name', { value: 'toString' });
-    fn.toString = nativeToString;
-    return fn;
-  }
+  var profile = ${safeJson};
 
-  function overrideGetter(obj, prop, value) {
+  // ---- native-looking function masking (single toString patch) ----
+  var nativeSrc = new WeakMap();
+  var origFnToString = Function.prototype.toString;
+  var fnToString = new Proxy(origFnToString, {
+    apply: function (t, self, args) {
+      var s = nativeSrc.get(self);
+      return s !== undefined ? s : Reflect.apply(t, self, args);
+    }
+  });
+  nativeSrc.set(fnToString, origFnToString.call(origFnToString));
+  Object.defineProperty(Function.prototype, 'toString', {
+    value: fnToString, writable: true, configurable: true, enumerable: false
+  });
+
+  function hookMethod(proto, name, wrap) {
     try {
-      const desc = Object.getOwnPropertyDescriptor(obj, prop) ||
-                   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(obj), prop);
-      if (desc && desc.get) {
-        const newGet = makeNative(function() { return value; }, 'get ' + prop);
-        Object.defineProperty(obj, prop, { get: newGet, configurable: true });
-      } else {
-        Object.defineProperty(obj, prop, { value: value, writable: false, configurable: true });
-      }
-    } catch(e) {}
+      var d = Object.getOwnPropertyDescriptor(proto, name);
+      if (!d || typeof d.value !== 'function') return;
+      var orig = d.value;
+      var p = new Proxy(orig, { apply: function (t, self, args) { return wrap(orig, self, args); } });
+      nativeSrc.set(p, origFnToString.call(orig));
+      Object.defineProperty(proto, name, {
+        value: p, writable: d.writable, configurable: d.configurable, enumerable: d.enumerable
+      });
+    } catch (e) {}
   }
 
-  // Seeded PRNG (mulberry32) — top-level so all noise sections can use it
-  function mulberry32(seed) {
-    return function() {
-      seed |= 0; seed = seed + 0x6D2B79F5 | 0;
-      var t = Math.imul(seed ^ seed >>> 15, 1 | seed);
-      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
+  function hookGetter(obj, name, getValue) {
+    try {
+      var d = Object.getOwnPropertyDescriptor(obj, name);
+      if (!d || typeof d.get !== 'function') return;
+      var orig = d.get;
+      var p = new Proxy(orig, { apply: function (t, self) { return getValue(orig, self); } });
+      nativeSrc.set(p, origFnToString.call(orig));
+      Object.defineProperty(obj, name, {
+        get: p, set: d.set, configurable: d.configurable, enumerable: d.enumerable
+      });
+    } catch (e) {}
   }
 
-  // ========== Layer 2: Navigator / Screen Overrides ==========
+  function overrideIfDiffers(obj, name, want, current) {
+    if (want === undefined || want === null || want === '' || want === 0) return;
+    if (current === want) return;
+    hookGetter(obj, name, function () { return want; });
+  }
 
-  // navigator.webdriver
+  // ---- navigator ----
   try {
-    Object.defineProperty(navigator, 'webdriver', {
-      get: makeNative(function() { return false; }, 'get webdriver'),
-      configurable: true,
-    });
-  } catch(e) {}
+    // Only if automation really leaks it; real Chrome returns false from the prototype getter.
+    if (navigator.webdriver) {
+      hookGetter(Navigator.prototype, 'webdriver', function () { return false; });
+    }
+    overrideIfDiffers(Navigator.prototype, 'platform', profile.platform, navigator.platform);
+    overrideIfDiffers(Navigator.prototype, 'hardwareConcurrency', profile.hardwareConcurrency, navigator.hardwareConcurrency);
+    overrideIfDiffers(Navigator.prototype, 'deviceMemory', profile.deviceMemory, navigator.deviceMemory);
+    if (profile.languages && profile.languages.length > 0 &&
+        profile.languages.join(',') !== Array.prototype.join.call(navigator.languages, ',')) {
+      var langs = Object.freeze(profile.languages.slice());
+      hookGetter(Navigator.prototype, 'languages', function () { return langs; });
+      hookGetter(Navigator.prototype, 'language', function () { return langs[0]; });
+    }
+  } catch (e) {}
 
-  // navigator.platform
-  overrideGetter(navigator, 'platform', profile.platform);
-
-  // navigator.languages
-  overrideGetter(navigator, 'languages', Object.freeze([...profile.languages]));
-  overrideGetter(navigator, 'language', profile.languages[0]);
-
-  // navigator.hardwareConcurrency
-  overrideGetter(navigator, 'hardwareConcurrency', profile.hardwareConcurrency);
-
-  // navigator.deviceMemory
-  overrideGetter(navigator, 'deviceMemory', profile.deviceMemory);
-
-  // navigator.plugins — fake PluginArray
+  // ---- screen / dpr: only when the user explicitly edited them ----
   try {
-    const fakePlugins = [
-      { name: 'Chrome PDF Plugin', filename: 'internal-pdf-viewer', description: 'Portable Document Format' },
-      { name: 'Chrome PDF Viewer', filename: 'mhjfbmdgcfjbbpaeojofohoefgiehjai', description: '' },
-      { name: 'Native Client', filename: 'internal-nacl-plugin', description: '' },
-    ];
-    const pluginArr = Object.create(PluginArray.prototype);
-    fakePlugins.forEach((p, i) => {
-      const plugin = Object.create(Plugin.prototype);
-      Object.defineProperty(plugin, 'name', { value: p.name });
-      Object.defineProperty(plugin, 'filename', { value: p.filename });
-      Object.defineProperty(plugin, 'description', { value: p.description });
-      Object.defineProperty(plugin, 'length', { value: 0 });
-      pluginArr[i] = plugin;
-    });
-    Object.defineProperty(pluginArr, 'length', { value: fakePlugins.length });
-    pluginArr.item = makeNative(function(i) { return pluginArr[i] || null; }, 'item');
-    pluginArr.namedItem = makeNative(function(name) {
-      for (let i = 0; i < pluginArr.length; i++) { if (pluginArr[i].name === name) return pluginArr[i]; }
-      return null;
-    }, 'namedItem');
-    pluginArr.refresh = makeNative(function() {}, 'refresh');
-    overrideGetter(navigator, 'plugins', pluginArr);
-  } catch(e) {}
+    if (profile.screenWidth && profile.screenHeight &&
+        (screen.width !== profile.screenWidth || screen.height !== profile.screenHeight)) {
+      var padH = screen.height - screen.availHeight;
+      var padW = screen.width - screen.availWidth;
+      hookGetter(Screen.prototype, 'width', function () { return profile.screenWidth; });
+      hookGetter(Screen.prototype, 'height', function () { return profile.screenHeight; });
+      hookGetter(Screen.prototype, 'availWidth', function () { return profile.screenWidth - padW; });
+      hookGetter(Screen.prototype, 'availHeight', function () { return profile.screenHeight - padH; });
+    }
+    if (profile.colorDepth && screen.colorDepth !== profile.colorDepth) {
+      hookGetter(Screen.prototype, 'colorDepth', function () { return profile.colorDepth; });
+      hookGetter(Screen.prototype, 'pixelDepth', function () { return profile.colorDepth; });
+    }
+    if (profile.devicePixelRatio && window.devicePixelRatio !== profile.devicePixelRatio) {
+      hookGetter(window, 'devicePixelRatio', function () { return profile.devicePixelRatio; });
+    }
+  } catch (e) {}
 
-  // screen properties
-  overrideGetter(screen, 'width', profile.screenWidth);
-  overrideGetter(screen, 'height', profile.screenHeight);
-  overrideGetter(screen, 'availWidth', profile.screenWidth);
-  overrideGetter(screen, 'availHeight', profile.screenHeight - 40); // taskbar offset
-  overrideGetter(screen, 'colorDepth', profile.colorDepth);
-  overrideGetter(screen, 'pixelDepth', profile.colorDepth);
-
-  // window.devicePixelRatio
-  overrideGetter(window, 'devicePixelRatio', profile.devicePixelRatio);
-
-  // window.chrome — polyfill for non-headless detection
+  // ---- window.chrome: Electron pages lack it, real Chrome pages have it ----
   try {
     if (!window.chrome) {
-      window.chrome = {};
-    }
-    if (!window.chrome.runtime) {
-      window.chrome.runtime = {
-        connect: makeNative(function() {}, 'connect'),
-        sendMessage: makeNative(function() {}, 'sendMessage'),
+      var mk = function (name, fn) {
+        nativeSrc.set(fn, 'function ' + name + '() { [native code] }');
+        return fn;
       };
+      var t0 = Date.now();
+      var chromeObj = {
+        app: {
+          isInstalled: false,
+          InstallState: { DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' },
+          RunningState: { CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' },
+          getDetails: mk('getDetails', function () { return null; }),
+          getIsInstalled: mk('getIsInstalled', function () { return false; }),
+          runningState: mk('runningState', function () { return 'cannot_run'; })
+        },
+        csi: mk('csi', function () {
+          return { onloadT: Date.now(), pageT: Date.now() - t0, startE: t0, tran: 15 };
+        }),
+        loadTimes: mk('loadTimes', function () {
+          var n = Date.now() / 1000;
+          return {
+            requestTime: t0 / 1000, startLoadTime: t0 / 1000, commitLoadTime: n, finishDocumentLoadTime: n,
+            finishLoadTime: n, firstPaintTime: n, firstPaintAfterLoadTime: 0, navigationType: 'Other',
+            wasFetchedViaSpdy: true, wasNpnNegotiated: true, npnNegotiatedProtocol: 'h2',
+            wasAlternateProtocolAvailable: false, connectionInfo: 'h2'
+          };
+        })
+      };
+      window.chrome = chromeObj;
     }
-  } catch(e) {}
+  } catch (e) {}
 
-  // Timezone spoofing
+  // ---- WebGL strings: only when the user explicitly set them ----
   try {
-    const origDTF = Intl.DateTimeFormat;
-    const newDTF = makeNative(function(...args) {
-      const instance = new origDTF(...args);
-      const origResolved = instance.resolvedOptions.bind(instance);
-      instance.resolvedOptions = makeNative(function() {
-        const opts = origResolved();
-        opts.timeZone = profile.timezone;
-        return opts;
-      }, 'resolvedOptions');
-      return instance;
-    }, 'DateTimeFormat');
-    newDTF.prototype = origDTF.prototype;
-    newDTF.supportedLocalesOf = origDTF.supportedLocalesOf;
-    Intl.DateTimeFormat = newDTF;
-  } catch(e) {}
-
-  try {
-    Date.prototype.getTimezoneOffset = makeNative(function() {
-      return profile.timezoneOffset;
-    }, 'getTimezoneOffset');
-  } catch(e) {}
-
-  // Permissions.query
-  try {
-    const origQuery = Permissions.prototype.query;
-    Permissions.prototype.query = makeNative(function(desc) {
-      if (desc && desc.name === 'notifications') {
-        return Promise.resolve({ state: 'prompt', onchange: null });
-      }
-      return origQuery.call(this, desc);
-    }, 'query');
-  } catch(e) {}
-
-  // ========== Layer 3: Canvas / WebGL / Audio / WebRTC Noise ==========
-
-  // --- Canvas fingerprint noise ---
-  try {
-    const canvasRng = mulberry32(profile.canvasNoise);
-
-    const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
-    HTMLCanvasElement.prototype.toDataURL = makeNative(function(...args) {
-      try {
-        const ctx = this.getContext('2d');
-        if (ctx) {
-          const imageData = ctx.getImageData(0, 0, this.width, this.height);
-          const data = imageData.data;
-          // Apply subtle pixel noise
-          for (let i = 0; i < data.length; i += 4) {
-            data[i] = data[i] + Math.floor((canvasRng() - 0.5) * 2);     // R
-            data[i+1] = data[i+1] + Math.floor((canvasRng() - 0.5) * 2); // G
-          }
-          ctx.putImageData(imageData, 0, 0);
-        }
-      } catch(e) {}
-      return origToDataURL.apply(this, args);
-    }, 'toDataURL');
-
-    const origToBlob = HTMLCanvasElement.prototype.toBlob;
-    HTMLCanvasElement.prototype.toBlob = makeNative(function(...args) {
-      try {
-        const ctx = this.getContext('2d');
-        if (ctx) {
-          const imageData = ctx.getImageData(0, 0, this.width, this.height);
-          const data = imageData.data;
-          for (let i = 0; i < data.length; i += 4) {
-            data[i] = data[i] + Math.floor((canvasRng() - 0.5) * 2);
-          }
-          ctx.putImageData(imageData, 0, 0);
-        }
-      } catch(e) {}
-      return origToBlob.apply(this, args);
-    }, 'toBlob');
-  } catch(e) {}
-
-  // --- WebGL fingerprint ---
-  try {
-    const origGetParam = WebGLRenderingContext.prototype.getParameter;
-    WebGLRenderingContext.prototype.getParameter = makeNative(function(pname) {
-      const UNMASKED_VENDOR = 0x9245;
-      const UNMASKED_RENDERER = 0x9246;
-      if (pname === UNMASKED_VENDOR) return profile.webglVendor;
-      if (pname === UNMASKED_RENDERER) return profile.webglRenderer;
-      return origGetParam.call(this, pname);
-    }, 'getParameter');
-
-    if (typeof WebGL2RenderingContext !== 'undefined') {
-      const origGetParam2 = WebGL2RenderingContext.prototype.getParameter;
-      WebGL2RenderingContext.prototype.getParameter = makeNative(function(pname) {
-        const UNMASKED_VENDOR = 0x9245;
-        const UNMASKED_RENDERER = 0x9246;
-        if (pname === UNMASKED_VENDOR) return profile.webglVendor;
-        if (pname === UNMASKED_RENDERER) return profile.webglRenderer;
-        return origGetParam2.call(this, pname);
-      }, 'getParameter');
-    }
-  } catch(e) {}
-
-  // --- AudioContext fingerprint noise ---
-  try {
-    const audioRng = mulberry32(profile.audioNoise);
-    const origCreateOscillator = AudioContext.prototype.createOscillator;
-    AudioContext.prototype.createOscillator = makeNative(function() {
-      const osc = origCreateOscillator.call(this);
-      const origConnect = osc.connect.bind(osc);
-      osc.connect = makeNative(function(dest, ...args) {
-        if (dest instanceof AnalyserNode) {
-          // Inject a gain node with tiny noise
-          const gainNode = osc.context.createGain();
-          gainNode.gain.value = 1 + (audioRng() - 0.5) * 0.0001;
-          origConnect(gainNode);
-          gainNode.connect(dest);
-          return dest;
-        }
-        return origConnect(dest, ...args);
-      }, 'connect');
-      return osc;
-    }, 'createOscillator');
-  } catch(e) {}
-
-  // --- WebRTC protection ---
-  try {
-    if (profile.webrtcPolicy === 'block') {
-      window.RTCPeerConnection = makeNative(function() {
-        throw new DOMException('WebRTC is disabled', 'NotAllowedError');
-      }, 'RTCPeerConnection');
-      window.webkitRTCPeerConnection = window.RTCPeerConnection;
-      if (window.RTCSessionDescription) {
-        window.RTCSessionDescription = makeNative(function() {
-          throw new DOMException('WebRTC is disabled', 'NotAllowedError');
-        }, 'RTCSessionDescription');
-      }
-    }
-  } catch(e) {}
-
-  // ========== iframe sync ==========
-  try {
-    const observer = new MutationObserver(function(mutations) {
-      mutations.forEach(function(mutation) {
-        mutation.addedNodes.forEach(function(node) {
-          if (node.tagName === 'IFRAME') {
-            injectIntoIframe(node);
-          }
+    if (profile.webglVendor || profile.webglRenderer) {
+      [window.WebGLRenderingContext, window.WebGL2RenderingContext].forEach(function (C) {
+        if (!C) return;
+        hookMethod(C.prototype, 'getParameter', function (orig, self, args) {
+          var p = args[0];
+          if (p === 0x9245 && profile.webglVendor) return profile.webglVendor;
+          if (p === 0x9246 && profile.webglRenderer) return profile.webglRenderer;
+          return Reflect.apply(orig, self, args);
         });
       });
-    });
-    observer.observe(document.documentElement, { childList: true, subtree: true });
+    }
+  } catch (e) {}
 
-    function injectIntoIframe(iframe) {
-      const tryInject = function(attempt) {
-        try {
-          const win = iframe.contentWindow;
-          if (!win || win.__stealth_applied__) return;
-          // Re-apply critical overrides in iframe context
-          Object.defineProperty(win.navigator, 'webdriver', {
-            get: function() { return false; },
-            configurable: true,
-          });
-          win.__stealth_applied__ = true;
-        } catch(e) {
-          // Cross-origin iframe — cannot access, skip silently
-          if (attempt < 3) {
-            requestAnimationFrame(function() { tryInject(attempt + 1); });
-          }
+  // ---- Canvas noise: opt-in, deterministic, never mutates the source canvas ----
+  try {
+    if (profile.canvasNoise) {
+      var seed = profile.canvasNoise >>> 0;
+      var applyNoise = function (data) {
+        for (var i = 0; i < data.length; i += 4) {
+          if (data[i + 3] === 0) continue;
+          var h = (Math.imul(i + 1, 2654435761) ^ seed) >>> 0;
+          var delta = (h % 3) - 1;
+          var v = data[i] + delta;
+          data[i] = v < 0 ? 0 : v > 255 ? 255 : v;
         }
       };
-      iframe.addEventListener('load', function() { tryInject(0); });
-      tryInject(0);
+      var ctxProto = CanvasRenderingContext2D.prototype;
+      var origGetImageData = ctxProto.getImageData;
+      var noisyCopy = function (canvas) {
+        try {
+          var w = canvas.width, h2 = canvas.height;
+          if (!w || !h2) return null;
+          var c = document.createElement('canvas');
+          c.width = w; c.height = h2;
+          var cx = c.getContext('2d');
+          cx.drawImage(canvas, 0, 0);
+          var id = origGetImageData.call(cx, 0, 0, w, h2);
+          applyNoise(id.data);
+          cx.putImageData(id, 0, 0);
+          return c;
+        } catch (e) { return null; }
+      };
+      hookMethod(HTMLCanvasElement.prototype, 'toDataURL', function (orig, self, args) {
+        return Reflect.apply(orig, noisyCopy(self) || self, args);
+      });
+      hookMethod(HTMLCanvasElement.prototype, 'toBlob', function (orig, self, args) {
+        return Reflect.apply(orig, noisyCopy(self) || self, args);
+      });
+      hookMethod(ctxProto, 'getImageData', function (orig, self, args) {
+        var res = Reflect.apply(orig, self, args);
+        try { applyNoise(res.data); } catch (e) {}
+        return res;
+      });
     }
+  } catch (e) {}
 
-    // Process existing iframes
-    document.querySelectorAll('iframe').forEach(injectIntoIframe);
-  } catch(e) {}
-
+  // ---- Audio noise: opt-in, applied once per buffer ----
+  try {
+    if (profile.audioNoise && window.AudioBuffer) {
+      var aseed = profile.audioNoise >>> 0;
+      var done = new WeakSet();
+      hookMethod(AudioBuffer.prototype, 'getChannelData', function (orig, self, args) {
+        var data = Reflect.apply(orig, self, args);
+        if (!done.has(data)) {
+          done.add(data);
+          for (var i = 0; i < data.length; i += 100) {
+            var h = (Math.imul(i + 1, 2246822519) ^ aseed) >>> 0;
+            data[i] += ((h % 1000) / 1000 - 0.5) * 1e-7;
+          }
+        }
+        return data;
+      });
+    }
+  } catch (e) {}
 })();`;
 }

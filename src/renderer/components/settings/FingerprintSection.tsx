@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Input, InputNumber, Select, useToast } from '../../ui'
 import { useLocale } from '../../i18n'
 import type { FingerprintProfile } from '@shared/types'
+import { checkFingerprint, readHostEnv } from './fingerprint-check'
 
 interface Props {
   currentSessionId?: string | null
@@ -12,6 +13,7 @@ export default function FingerprintSection({ currentSessionId }: Props) {
   const { t } = useLocale()
   const [profile, setProfile] = useState<FingerprintProfile | null>(null)
   const [expanded, setExpanded] = useState(false)
+  const [version, setVersion] = useState(0)
 
   useEffect(() => {
     if (!currentSessionId) { setProfile(null); return }
@@ -44,8 +46,12 @@ export default function FingerprintSection({ currentSessionId }: Props) {
     if (!currentSessionId) return
     const newProfile = await window.electronAPI.regenerateFingerprintProfile(currentSessionId)
     setProfile(newProfile)
+    setVersion(v => v + 1)
     toast.success(t('fingerprint.regenerated'))
   }
+
+  const native = t('fingerprint.native')
+  const issues = checkFingerprint(profile, readHostEnv())
 
   const rowStyle: React.CSSProperties = {
     display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
@@ -67,8 +73,32 @@ export default function FingerprintSection({ currentSessionId }: Props) {
         color: 'var(--text-secondary)',
       }}>
         <div>{profile.platform} · Chrome/{profile.userAgent.match(/Chrome\/(\S+)/)?.[1]}</div>
-        <div>{profile.screenWidth}x{profile.screenHeight} @{profile.devicePixelRatio}x · {profile.hardwareConcurrency} cores · {profile.deviceMemory}GB</div>
-        <div>{profile.timezone} · {profile.languages.join(', ')}</div>
+        <div>{profile.screenWidth}x{profile.screenHeight} @{profile.devicePixelRatio}x · {profile.hardwareConcurrency ? profile.hardwareConcurrency + ' cores' : 'CPU ' + native} · {profile.deviceMemory ? profile.deviceMemory + 'GB' : 'RAM ' + native}</div>
+        <div>{profile.timezone} · {profile.languages.length > 0 ? profile.languages.join(', ') : native}</div>
+        <div>WebGL {profile.webglRenderer || native}</div>
+      </div>
+
+      {/* Consistency check against the real machine */}
+      <div style={{
+        padding: '8px 12px',
+        background: 'var(--color-surface)',
+        borderRadius: 6,
+        fontSize: 'var(--font-size-sm)',
+        lineHeight: 1.6,
+      }}>
+        <div style={{ color: 'var(--text-secondary)', marginBottom: 2 }}>{t('fingerprint.check.title')}</div>
+        {issues.length === 0 ? (
+          <div style={{ color: 'var(--color-success, #52c41a)' }}>✓ {t('fingerprint.check.ok')}</div>
+        ) : (
+          issues.map(issue => (
+            <div
+              key={issue.code}
+              style={{ color: issue.severity === 'error' ? 'var(--color-error, #ff4d4f)' : 'var(--color-warning, #faad14)' }}
+            >
+              {issue.severity === 'error' ? '✗' : '⚠'} {t(('fingerprint.check.' + issue.code) as never)}{issue.detail ? ' (' + issue.detail + ')' : ''}
+            </div>
+          ))
+        )}
       </div>
 
       {/* Actions */}
@@ -91,7 +121,7 @@ export default function FingerprintSection({ currentSessionId }: Props) {
       </div>
 
       {expanded && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div key={version} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={rowStyle}>
             <span style={labelStyle}>{t('fingerprint.ua')}</span>
             <Input
@@ -125,16 +155,17 @@ export default function FingerprintSection({ currentSessionId }: Props) {
           </div>
           <div style={rowStyle}>
             <span style={labelStyle}>{t('fingerprint.cpu')}</span>
-            <InputNumber value={profile.hardwareConcurrency} min={1} max={32} onChange={v => v !== null && update({ hardwareConcurrency: v })} style={{ width: 80 }} />
+            <InputNumber value={profile.hardwareConcurrency || undefined} placeholder={native} min={1} max={32} onChange={v => update({ hardwareConcurrency: v ?? 0 })} style={{ width: 110 }} />
           </div>
           <div style={rowStyle}>
             <span style={labelStyle}>{t('fingerprint.memory')}</span>
-            <InputNumber value={profile.deviceMemory} min={2} max={64} onChange={v => v !== null && update({ deviceMemory: v })} style={{ width: 80 }} />
+            <InputNumber value={profile.deviceMemory || undefined} placeholder={native} min={2} max={64} onChange={v => update({ deviceMemory: v ?? 0 })} style={{ width: 110 }} />
           </div>
           <div style={rowStyle}>
             <span style={labelStyle}>{t('fingerprint.webgl')}</span>
             <Input
               value={profile.webglRenderer}
+              placeholder={native}
               onChange={e => update({ webglRenderer: e.target.value })}
               style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: 'var(--font-size-2xs)' }}
             />
@@ -147,6 +178,7 @@ export default function FingerprintSection({ currentSessionId }: Props) {
             <span style={labelStyle}>{t('fingerprint.languages')}</span>
             <Input
               value={profile.languages.join(', ')}
+              placeholder={native}
               onChange={e => update({ languages: e.target.value.split(',').map(s => s.trim()).filter(Boolean) })}
               style={{ flex: 1 }}
             />

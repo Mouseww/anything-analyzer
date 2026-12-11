@@ -1,3 +1,4 @@
+import type { WebContents } from "electron";
 import { BrowserWindow, nativeImage } from "electron";
 import { join } from "path";
 import { TabManager } from "./tab-manager";
@@ -15,6 +16,7 @@ const TAB_BAR_HEIGHT = 33; // 32px height + 1px border-bottom
 export class WindowManager {
   private mainWindow: BrowserWindow | null = null;
   private tabManager: TabManager | null = null;
+  private tabPreparer: ((wc: WebContents) => Promise<void>) | null = null;
   /** Browser area height ratio (0.0 ~ 1.0), default 70% */
   private browserRatio = 0.7;
   /**
@@ -68,6 +70,7 @@ export class WindowManager {
     if (!this.mainWindow) throw new Error("Main window not created");
 
     this.tabManager = new TabManager();
+    this.tabManager.beforeFirstLoad = this.tabPreparer;
     this.tabManager.init(
       this.mainWindow,
       () => this.calculateTargetBounds(),
@@ -136,6 +139,12 @@ export class WindowManager {
   /**
    * Get the TabManager instance.
    */
+  /** Identity setup awaited before a tab sends its first request (Client Hints etc.). */
+  setTabPreparer(fn: ((wc: WebContents) => Promise<void>) | null): void {
+    this.tabPreparer = fn;
+    if (this.tabManager) this.tabManager.beforeFirstLoad = fn;
+  }
+
   getTabManager(): TabManager | null {
     return this.tabManager;
   }

@@ -11,6 +11,8 @@
 
 <img alt="Anything Analyzer Screenshot" src="https://github.com/user-attachments/assets/87f24186-ea00-4a03-9634-4d7af4b224d4" />
 
+> 📖 **[代理设置指南（配置代理前必读）](docs/proxy-setup-guide.md)** —— 配置 IP 代理前请先阅读：完整配置步骤、常见问题排查，以及代理服务商推荐（[Thordata](docs/proxy-setup-guide.md#4-代理服务商推荐)）。
+
 ---
 
 ## 为什么用 Anything Analyzer？
@@ -88,7 +90,7 @@
 
 ## Anything Analyzer — 使用说明
 
-[使用说明](USAGE.md) 
+[使用说明](USAGE.md) | [代理设置指南（配置代理前必读）](docs/proxy-setup-guide.md)
 
 ---
 
@@ -151,6 +153,12 @@ HTTP_PROXY=http://127.0.0.1:8888 HTTPS_PROXY=http://127.0.0.1:8888 node app.js
 - 单个 body 上限 1MB，二进制内容自动跳过
 
 </details>
+
+### 使用第三方 IP 代理（住宅 / 数据中心代理）
+
+如果你从代理商（如 [Thordata](docs/proxy-setup-guide.md#4-代理服务商推荐)）购买了 IP 代理服务，希望应用的内嵌浏览器和 MITM 上游流量通过该代理出去，请在 **Settings → 代理** 中配置。
+
+详细配置步骤与常见问题排查，请参阅 **[代理设置指南（配置代理前必读）](docs/proxy-setup-guide.md)**。
 
 ---
 

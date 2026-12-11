@@ -11,6 +11,8 @@
 
 <img alt="Anything Analyzer Screenshot" src="https://github.com/user-attachments/assets/87f24186-ea00-4a03-9634-4d7af4b224d4" />
 
+> 📖 **[Proxy Setup Guide (Must Read Before Configuring a Proxy)](docs/proxy-setup-guide.en.md)** -- read this before configuring an IP proxy: full setup steps, troubleshooting, and recommended proxy providers ([Thordata](docs/proxy-setup-guide.en.md#4-recommended-proxy-providers)).
+
 ---
 
 ## Why Anything Analyzer?
@@ -147,6 +149,12 @@ HTTP_PROXY=http://127.0.0.1:8888 HTTPS_PROXY=http://127.0.0.1:8888 node app.js
 - Per-body size limit 1MB, binary content is skipped
 
 </details>
+
+### Using third-party IP proxies (residential / datacenter proxies)
+
+If you purchased an IP proxy service from a provider (e.g. [Thordata](docs/proxy-setup-guide.en.md#4-recommended-proxy-providers)) and want the embedded browser and MITM upstream traffic to exit through it, configure it in **Settings -> Proxy**.
+
+For detailed steps and troubleshooting, see the **[Proxy Setup Guide (Must Read Before Configuring a Proxy)](docs/proxy-setup-guide.en.md)**.
 
 ---
 

@@ -12,7 +12,10 @@ import { InteractionRecorder } from "../capture/interaction-recorder";
 import type { InteractionEventsRepo } from "../db/repositories";
 import type { ProfileStore } from '../fingerprint/profile-store';
 import { buildStealthScript } from '../../preload/stealth-script';
+import { buildTabBaseScript } from '../../preload/tab-base-script';
+import { BRIDGE_KEY } from '../capture/bridge-key';
 import { applyHttpSpoofing, removeHttpSpoofing } from '../fingerprint/http-spoofing';
+import { enableClientHints, disableClientHints } from '../fingerprint/client-hints';
 
 /** Per-tab capture bundle: CDP + JS hooks + storage + stealth cleanup */
 interface TabCaptureBundle {
@@ -72,6 +75,45 @@ export class SessionManager {
   // =============================================
   // Partition Session Management
   // =============================================
+
+  /**
+   * Script executed synchronously by the tab preload before any page script.
+   * Always contains the base script; adds the identity script when a
+   * fingerprint session is active for the tab's partition.
+   */
+  getEarlyScriptFor(wc: WebContents): string {
+    const base = buildTabBaseScript(BRIDGE_KEY);
+    const id = this.currentSessionId ?? this.stealthSessionId;
+    if (!id || !this.profileStore || wc.isDestroyed()) return base;
+    if (wc.session !== this.getElectronSession(id)) return base;
+    const profile = this.profileStore.getOrCreate(id);
+    try {
+      // Real Chrome policy knob: no API removal / exceptions that pages could detect.
+      wc.setWebRTCIPHandlingPolicy(
+        profile.webrtcPolicy === 'block'
+          ? 'disable_non_proxied_udp'
+          : profile.webrtcPolicy === 'fake'
+            ? 'default_public_interface_only'
+            : 'default',
+      );
+    } catch { /* wc closing */ }
+    return base + '\n' + buildStealthScript(JSON.stringify(profile), BRIDGE_KEY);
+  }
+
+  /**
+   * Identity setup that has to be in place BEFORE a tab sends its first request:
+   * session UA / Accept-Language and the Chrome brand list for Sec-CH-UA.
+   * Idempotent; a no-op when no fingerprint session is active for the tab.
+   */
+  async prepareTab(wc: WebContents): Promise<void> {
+    const id = this.currentSessionId ?? this.stealthSessionId;
+    if (!id || !this.profileStore || wc.isDestroyed()) return;
+    const electronSession = this.getElectronSession(id);
+    if (wc.session !== electronSession) return;
+    const profile = this.profileStore.getOrCreate(id);
+    applyHttpSpoofing(electronSession, profile);
+    await enableClientHints(wc, profile);
+  }
 
   /** Get or create an isolated Electron session for the given app session. */
   private getElectronSession(sessionId: string): ElectronSession {
@@ -336,20 +378,11 @@ export class SessionManager {
     let stealthCleanup: (() => void) | undefined;
     if (this.profileStore) {
       const profile = this.profileStore.getOrCreate(this.currentSessionId!);
-      const stealthJs = buildStealthScript(JSON.stringify(profile));
 
-      // Use Page.addScriptToEvaluateOnNewDocument for early injection
-      // This ensures stealth runs before any page JavaScript, including WAF challenge scripts
-      try {
-        await cdp.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: stealthJs });
-      } catch (err) {
-        console.warn('[SessionManager] Failed to register stealth via CDP:', (err as Error).message);
-      }
-
-      // Also inject into current page immediately (for pages already loaded)
-      if (!webContents.isDestroyed()) {
-        webContents.executeJavaScript(stealthJs, true).catch(() => { /* page not ready */ });
-      }
+      // Real Google Chrome brand list (Sec-CH-UA + navigator.userAgentData) on the same debugger.
+      await enableClientHints(webContents, profile).catch((err) => {
+        console.warn('[SessionManager] Client Hints override failed:', (err as Error).message);
+      });
 
       stealthCleanup = () => {
         // CDP scripts are automatically removed when debugger detaches — no manual cleanup needed
@@ -520,7 +553,9 @@ export class SessionManager {
       if (session?.target_url) {
         const wc = tabManager.getActiveWebContents();
         if (wc && !wc.isDestroyed()) {
-          wc.loadURL(session.target_url).catch(() => {});
+          // Client Hints + Accept-Language must be in place BEFORE the first request.
+          await this.prepareTab(wc).catch(() => { /* fall back to unpatched hints */ });
+          if (!wc.isDestroyed()) wc.loadURL(session.target_url).catch(() => {});
         }
       }
     }
@@ -591,24 +626,14 @@ export class SessionManager {
     if (!this.profileStore || !this.stealthSessionId) return;
 
     const profile = this.profileStore.getOrCreate(this.stealthSessionId);
-    const stealthJs = buildStealthScript(JSON.stringify(profile));
 
-    const onNavigate = () => {
-      if (webContents.isDestroyed()) return;
-      webContents.executeJavaScript(stealthJs, true).catch(() => { /* page not ready or destroyed */ });
-    };
-
-    webContents.on("did-navigate", onNavigate);
-    webContents.on("did-navigate-in-page", onNavigate);
-
-    // Also inject into the current page immediately
-    if (!webContents.isDestroyed()) {
-      webContents.executeJavaScript(stealthJs, true).catch(() => { /* page not ready */ });
-    }
+    // Chrome-accurate UA + Client Hints. Needs the debugger; falls back to the JS patch only.
+    enableClientHints(webContents, profile).catch((err) => {
+      console.warn('[SessionManager] Client Hints override failed:', (err as Error).message);
+    });
 
     this.stealthCleanups.set(tabId, () => {
-      webContents.removeListener("did-navigate", onNavigate);
-      webContents.removeListener("did-navigate-in-page", onNavigate);
+      disableClientHints(webContents);
     });
   }
 

@@ -1,4 +1,5 @@
-import { app, BrowserWindow, crashReporter } from "electron";
+import { BRIDGE_KEY } from "./capture/bridge-key";
+import { app, BrowserWindow, crashReporter, ipcMain } from "electron";
 import { initLogger } from "./logger";
 import { getDatabase, closeDatabase } from "./db/database";
 import { runMigrations } from "./db/migrations";
@@ -30,6 +31,7 @@ import { MitmProxyServer } from "./proxy/mitm-proxy-server";
 import { loadMitmProxyConfig, saveMitmProxyConfig } from "./proxy/mitm-proxy-config";
 import { SystemProxy } from "./proxy/system-proxy";
 import { ProfileStore } from "./fingerprint/profile-store";
+import { buildChromeUserAgent } from "./fingerprint/user-agent";
 import { join } from "path";
 
 const windowManager = new WindowManager();
@@ -46,6 +48,10 @@ process.on("unhandledRejection", (reason) => {
 // MITM Proxy — initialized lazily inside whenReady (app.getPath requires ready state)
 let caManager: CaManager;
 let mitmProxy: MitmProxyServer;
+
+// Every request/worker/service-worker that is not covered by a per-session UA
+// (main window, first navigation, workers) must not leak the Electron/app tokens.
+app.userAgentFallback = buildChromeUserAgent();
 
 app.whenReady().then(async () => {
   ensureTokenCalibrationLoaded();
@@ -83,7 +89,21 @@ app.whenReady().then(async () => {
 
   // Initialize session manager
   const sessionManager = new SessionManager(sessionsRepo, captureEngine, profileStore, interactionEventsRepo);
+
+  // Tab preload asks for the early (document-start) identity script synchronously.
+  ipcMain.on("fingerprint:get-script", (event) => {
+    try {
+      event.returnValue = sessionManager.getEarlyScriptFor(event.sender);
+    } catch {
+      event.returnValue = null;
+    }
+  });
+  // Tab preload asks for the per-launch random key naming the hook data channel.
+  ipcMain.on("ar:bridge-key", (event) => {
+    event.returnValue = BRIDGE_KEY;
+  });
   sessionManagerRef = sessionManager;
+  windowManager.setTabPreparer((wc) => sessionManager.prepareTab(wc));
 
   // Recover from potential crash
   sessionManager.recoverFromCrash();

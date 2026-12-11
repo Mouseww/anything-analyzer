@@ -13,6 +13,9 @@ const fieldStyle: React.CSSProperties = {
   marginBottom: 16,
 }
 
+const PROXY_GUIDE_URL =
+  'https://github.com/Mouseww/anything-analyzer/blob/main/docs/proxy-setup-guide.md'
+
 export default function ProxySection() {
   const toast = useToast()
   const [proxyType, setProxyType] = useState<ProxyConfig['type']>('none')
@@ -45,6 +48,31 @@ export default function ProxySection() {
 
   return (
     <div>
+      {/* Proxy setup guide link */}
+      <div style={{
+        marginBottom: 16,
+        padding: '8px 12px',
+        background: 'var(--color-info-bg, rgba(59,130,246,0.08))',
+        border: '1px solid var(--color-info-border, rgba(59,130,246,0.2))',
+        borderRadius: 4,
+        fontSize: 'var(--font-size-sm)',
+        color: 'var(--text-secondary)',
+        lineHeight: 1.6,
+      }}>
+        📖 配置代理前建议先阅读{' '}
+        <span
+          onClick={() => window.electronAPI.openExternal(PROXY_GUIDE_URL)}
+          style={{
+            color: 'var(--color-accent)',
+            cursor: 'pointer',
+            textDecoration: 'underline',
+          }}
+        >
+          代理设置指南
+        </span>
+        （配置步骤、常见问题排查与代理服务商推荐）
+      </div>
+
       <div style={fieldStyle}>
         <label style={labelStyle}>代理类型</label>
         <Select

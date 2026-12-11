@@ -1,6 +1,6 @@
 import type { FingerprintProfile } from '@shared/types';
 import type { FingerprintProfilesRepo } from '../db/repositories';
-import { generateProfile } from './profile-generator';
+import { generateProfile, isStaleProfile } from './profile-generator';
 
 /**
  * ProfileStore — High-level interface for managing fingerprint profiles.
@@ -14,7 +14,9 @@ export class ProfileStore {
    */
   getOrCreate(sessionId: string): FingerprintProfile {
     const existing = this.repo.findBySessionId(sessionId);
-    if (existing) return existing;
+    // Profiles made by the old random generator (fake OS/GPU/Chrome version, Electron
+    // tokens) are exactly what risk control flags - rebuild them from the real host.
+    if (existing && !isStaleProfile(existing)) return existing;
     const profile = generateProfile(sessionId);
     this.repo.upsert(sessionId, profile);
     return profile;

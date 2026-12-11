@@ -1,3 +1,4 @@
+import { wrapHookScript } from './bridge-key'
 import { EventEmitter } from 'events'
 import type { WebContents } from 'electron'
 import type { InteractionEventsRepo } from '../db/repositories'
@@ -154,7 +155,7 @@ export class InteractionRecorder extends EventEmitter {
     if (this.scriptContent) return
     try {
       const scriptPath = join(__dirname, '../preload/interaction-hook.js')
-      this.scriptContent = readFileSync(scriptPath, 'utf-8')
+      this.scriptContent = wrapHookScript(readFileSync(scriptPath, 'utf-8'))
     } catch {
       this.scriptContent = `console.log('[AnythingAnalyzer] Interaction hook script not found')`
     }
@@ -182,9 +183,7 @@ export class InteractionRecorder extends EventEmitter {
     recording: boolean = this.recording,
   ): Promise<void> {
     if (webContents.isDestroyed()) return
-    await webContents.executeJavaScript(
-      `window.postMessage({type:'ar-interaction-control',recording:${recording}},'*')`,
-      true,
-    )
+    // Delivered to the tab preload over IPC (no page-visible window message).
+    webContents.send('ar:interaction-control', recording)
   }
 }

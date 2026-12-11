@@ -1,3 +1,4 @@
+import { wrapHookScript } from "./bridge-key";
 import { EventEmitter } from "events";
 import type { WebContents } from "electron";
 import { readFileSync } from "fs";
@@ -41,7 +42,7 @@ export class JsInjector extends EventEmitter {
     if (this.hookScriptContent) return;
     try {
       const scriptPath = join(__dirname, "../preload/hook-script.js");
-      this.hookScriptContent = readFileSync(scriptPath, "utf-8");
+      this.hookScriptContent = wrapHookScript(readFileSync(scriptPath, "utf-8"));
     } catch {
       this.hookScriptContent = `console.log('[AnythingAnalyzer] Hook script not found')`;
     }

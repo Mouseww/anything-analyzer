@@ -1,24 +1,36 @@
+import { cpus } from 'node:os';
+import * as electron from 'electron';
 import type { FingerprintProfile } from '@shared/types';
-import {
-  ALL_PRESETS,
-  CHROME_VERSIONS,
-  TIMEZONE_LANGUAGES,
-  TIMEZONE_OFFSETS,
-  type DevicePreset,
-} from './presets';
+import { buildChromeUserAgent, buildNavigatorPlatform, chromeMajor } from './user-agent';
 
-/** Pick a random element from an array */
-function pick<T>(arr: readonly T[]): T {
-  return arr[Math.floor(Math.random() * arr.length)];
+/**
+ * The generated profile mirrors the REAL host instead of inventing a random device.
+ *
+ * A fabricated device (random GPU, cores, OS, Chrome version) can never be fully
+ * consistent with what the engine really does (WebGL limits/extensions, fonts,
+ * userAgentData, timing, ...), and that mismatch is exactly what risk control
+ * engines look for. So:
+ *   - identity (UA / platform) = the real OS + the real bundled Chrome major
+ *   - hardware / screen / timezone = the real values
+ *   - 0 or '' = "leave the native value untouched"
+ *   - noise seeds default to 0 = no canvas/audio noise
+ */
+
+function realScreen(): { width: number; height: number; dpr: number } {
+  try {
+    const display = electron.screen?.getPrimaryDisplay();
+    if (display) {
+      return {
+        width: display.size.width,
+        height: display.size.height,
+        dpr: display.scaleFactor || 1,
+      };
+    }
+  } catch { /* screen module is unavailable before app ready */ }
+  return { width: 1920, height: 1080, dpr: 1 };
 }
 
-/** Generate a random 32-bit unsigned integer */
-function randomSeed(): number {
-  return Math.floor(Math.random() * 0xFFFFFFFF);
-}
-
-/** Detect the system timezone */
-function getSystemTimezone(): string {
+function realTimezone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone;
   } catch {
@@ -26,63 +38,42 @@ function getSystemTimezone(): string {
   }
 }
 
-/** Build a full Chrome user-agent string */
-function buildUserAgent(preset: DevicePreset, chromeVersion: string): string {
-  if (preset.platform === 'MacIntel') {
-    return `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion} Safari/537.36`;
-  }
-  if (preset.platform === 'Linux x86_64') {
-    return `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion} Safari/537.36`;
-  }
-  // Windows
-  return `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion} Safari/537.36`;
-}
-
-/** Build the appVersion string (UA without "Mozilla/") */
-function buildAppVersion(ua: string): string {
-  return ua.replace('Mozilla/', '');
-}
-
-/**
- * Generate a complete, logically consistent FingerprintProfile.
- */
 export function generateProfile(sessionId: string): FingerprintProfile {
-  const preset = pick(ALL_PRESETS);
-  const chromeVersion = pick(CHROME_VERSIONS);
-  const screen = pick(preset.screens);
-  const dpr = pick(preset.dprs);
-  const concurrency = pick(preset.hardwareConcurrencies);
-  // deviceMemory should be positively correlated with concurrency
-  const memoryOptions = preset.deviceMemories.filter(m => m >= concurrency);
-  const memory = memoryOptions.length > 0 ? pick(memoryOptions) : pick(preset.deviceMemories);
-
-  const timezone = getSystemTimezone();
-  const languages = TIMEZONE_LANGUAGES[timezone] || ['en-US', 'en'];
-  const timezoneOffset = TIMEZONE_OFFSETS[timezone] ?? -new Date().getTimezoneOffset();
-
-  const ua = buildUserAgent(preset, chromeVersion);
-
+  const ua = buildChromeUserAgent();
+  const scr = realScreen();
   return {
     sessionId,
     userAgent: ua,
-    platform: preset.platform,
-    oscpu: preset.oscpu,
-    appVersion: buildAppVersion(ua),
-    screenWidth: screen[0],
-    screenHeight: screen[1],
-    colorDepth: preset.colorDepth,
-    devicePixelRatio: dpr,
-    hardwareConcurrency: concurrency,
-    deviceMemory: memory,
-    webglVendor: pick(preset.webglVendors),
-    webglRenderer: pick(preset.webglRenderers),
-    canvasNoise: randomSeed(),
-    audioNoise: randomSeed(),
-    languages,
-    timezone,
-    timezoneOffset,
-    webrtcPolicy: 'block',
+    platform: buildNavigatorPlatform(),
+    oscpu: '',
+    appVersion: ua.replace('Mozilla/', ''),
+    screenWidth: scr.width,
+    screenHeight: scr.height,
+    colorDepth: 24,
+    devicePixelRatio: scr.dpr,
+    hardwareConcurrency: Math.max(cpus().length, 1),
+    deviceMemory: 0, // 0 = keep native
+    webglVendor: '', // '' = keep native GPU strings
+    webglRenderer: '',
+    canvasNoise: 0, // 0 = no noise
+    audioNoise: 0,
+    languages: [], // [] = keep native languages / Accept-Language
+    timezone: realTimezone(),
+    timezoneOffset: new Date().getTimezoneOffset(),
+    webrtcPolicy: 'real',
   };
+}
+
+/**
+ * True when a stored profile was produced by the old random generator (or is
+ * otherwise inconsistent with this machine/engine) and should be rebuilt.
+ */
+export function isStaleProfile(profile: FingerprintProfile): boolean {
+  if (/Electron\//i.test(profile.userAgent)) return true;
+  if (profile.platform !== buildNavigatorPlatform()) return true;
+  const m = profile.userAgent.match(/Chrome\/(\d+)/);
+  if (!m || m[1] !== chromeMajor()) return true;
+  return false;
 }
 
 /**
@@ -91,25 +82,21 @@ export function generateProfile(sessionId: string): FingerprintProfile {
  */
 export function validateProfile(profile: FingerprintProfile): string[] {
   const errors: string[] = [];
-
-  // Platform consistency
-  if (profile.platform === 'MacIntel' && profile.oscpu.includes('Windows')) {
-    errors.push('macOS platform has Windows oscpu');
-  }
-  if (profile.platform === 'Win32' && profile.oscpu.includes('Mac')) {
-    errors.push('Windows platform has macOS oscpu');
-  }
-  // UA consistency
-  if (profile.platform === 'Win32' && !profile.userAgent.includes('Windows')) {
-    errors.push('Windows platform but UA does not contain Windows');
-  }
   if (profile.platform === 'MacIntel' && !profile.userAgent.includes('Macintosh')) {
     errors.push('macOS platform but UA does not contain Macintosh');
   }
-  // Memory vs concurrency
-  if (profile.deviceMemory > profile.hardwareConcurrency * 4) {
-    errors.push(`deviceMemory (${profile.deviceMemory}) exceeds hardwareConcurrency*4 (${profile.hardwareConcurrency * 4})`);
+  if (profile.platform === 'Win32' && !profile.userAgent.includes('Windows')) {
+    errors.push('Windows platform but UA does not contain Windows');
   }
-
+  if (profile.platform.startsWith('Linux') && !profile.userAgent.includes('Linux')) {
+    errors.push('Linux platform but UA does not contain Linux');
+  }
+  if (/Electron\//i.test(profile.userAgent)) {
+    errors.push('UA exposes the Electron token');
+  }
+  const m = profile.userAgent.match(/Chrome\/(\d+)/);
+  if (m && m[1] !== chromeMajor()) {
+    errors.push('UA Chrome/' + m[1] + ' does not match the bundled engine (' + chromeMajor() + ')');
+  }
   return errors;
 }

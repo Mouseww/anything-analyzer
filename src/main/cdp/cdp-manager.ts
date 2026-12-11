@@ -1,5 +1,6 @@
 import { EventEmitter } from 'events'
 import type { WebContents } from 'electron'
+import { isClientHintsOwned } from '../fingerprint/client-hints'
 
 const MAX_BODY_SIZE = 1024 * 1024 // 1MB
 
@@ -27,6 +28,7 @@ export class CdpManager extends EventEmitter {
   private webContents: WebContents | null = null
   private pendingRequests = new Map<string, RequestInfo>()
   private running = false
+  private reusedAttach = false
   private messageHandler: ((event: Electron.Event, method: string, params: Record<string, unknown>) => void) | null = null
   private detachedHandler: (() => void) | null = null
 
@@ -38,12 +40,19 @@ export class CdpManager extends EventEmitter {
     }
 
     // Detach if already attached (e.g. leftover from a previous session)
+    // Reuse the debugger when the Client Hints emulator owns it: detaching would drop
+    // Emulation.setUserAgentOverride and bring the Electron brand list back.
+    this.reusedAttach = false
     if (webContents.debugger.isAttached()) {
-      try { webContents.debugger.detach() } catch { /* ignore */ }
+      if (isClientHintsOwned(webContents)) {
+        this.reusedAttach = true
+      } else {
+        try { webContents.debugger.detach() } catch { /* ignore */ }
+      }
     }
 
     try {
-      webContents.debugger.attach('1.3')
+      if (!this.reusedAttach) webContents.debugger.attach('1.3')
     } catch (err) {
       throw new Error(`Failed to attach CDP debugger: ${(err as Error).message}`)
     }
@@ -91,7 +100,16 @@ export class CdpManager extends EventEmitter {
       if (this.detachedHandler) {
         this.webContents.debugger.removeListener('detach', this.detachedHandler)
       }
-      try { this.webContents.debugger.detach() } catch { /* already detached */ }
+      if (this.reusedAttach) {
+        // The debugger belongs to the Client Hints emulator: only stop our own domains.
+        const dbg = this.webContents.debugger
+        for (const m of ['Fetch.disable', 'Network.disable', 'Page.disable']) {
+          dbg.sendCommand(m).catch(() => { /* ignore */ })
+        }
+        this.reusedAttach = false
+      } else {
+        try { this.webContents.debugger.detach() } catch { /* already detached */ }
+      }
     }
     this.pendingRequests.clear()
     this.webContents = null

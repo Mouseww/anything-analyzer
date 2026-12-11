@@ -3,6 +3,10 @@
  * Records clicks, inputs, scrolls, and mouse movement for AI automation replay.
  */
 ;(function () {
+  // @ts-ignore __ARK is provided by the wrapper that injects this script
+  const ARK: string = __ARK
+  const dispatch = EventTarget.prototype.dispatchEvent
+  const DetailEvent = CustomEvent
   const MSG_TYPE = 'ar-interaction'
   let isRecording = false
 
@@ -22,18 +26,16 @@
   const inputTimers = new WeakMap<Element, ReturnType<typeof setTimeout>>()
 
   // Control: main process toggles recording via executeJavaScript
-  window.addEventListener('message', (e) => {
-    if (e.data?.type === 'ar-interaction-control') {
-      isRecording = e.data.recording
-      if (!isRecording) {
-        flushMoveBuffer()
-      }
+  window.addEventListener(ARK + 'c', (e) => {
+    isRecording = (e as CustomEvent).detail === '1'
+    if (!isRecording) {
+      flushMoveBuffer()
     }
   })
 
   function send(data: Record<string, unknown>): void {
     try {
-      window.postMessage({ type: MSG_TYPE, ...data }, '*')
+      Reflect.apply(dispatch, window, [new DetailEvent(ARK, { detail: JSON.stringify({ type: MSG_TYPE, ...data }) })])
     } catch { /* ignore serialization errors */ }
   }
 

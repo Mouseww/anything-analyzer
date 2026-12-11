@@ -172,6 +172,12 @@ export class TabManager extends EventEmitter {
     }
   }
 
+  /**
+   * Awaited before the first navigation of every tab created with a URL
+   * (popups, redirects). Set by the session manager.
+   */
+  beforeFirstLoad: ((wc: Electron.WebContents) => Promise<void>) | null = null;
+
   /** Zero-size rectangle used to hide inactive tabs (avoids removeChildView). */
   private static readonly HIDDEN_BOUNDS = { x: 0, y: 0, width: 0, height: 0 };
 
@@ -188,6 +194,8 @@ export class TabManager extends EventEmitter {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        // Run the tab preload (early identity script) in iframes too.
+        nodeIntegrationInSubFrames: true,
         preload: join(__dirname, "../preload/target-preload.js"),
         ...(this.activeElectronSession
           ? { session: this.activeElectronSession }
@@ -217,9 +225,21 @@ export class TabManager extends EventEmitter {
     this.activateTab(id);
 
     if (url) {
-      view.webContents.loadURL(url).catch(() => {
-        // Navigation might fail for invalid URLs
-      });
+      const wc = view.webContents;
+      const go = (): void => {
+        if (wc.isDestroyed()) return;
+        wc.loadURL(url).catch(() => {
+          // Navigation might fail for invalid URLs
+        });
+      };
+      // The first request must already carry the Chrome-accurate Client Hints /
+      // Accept-Language, so wait for the identity setup before navigating.
+      const prepare = this.beforeFirstLoad;
+      if (prepare) {
+        prepare(wc).catch(() => { /* fall back to unpatched hints */ }).then(go);
+      } else {
+        go();
+      }
     }
 
     this.emit("tab-created", { id: tab.id, url: tab.url, title: tab.title });
@@ -482,15 +502,8 @@ export class TabManager extends EventEmitter {
       wc.loadURL(errorPage).catch(() => {});
     });
 
-    // Override window.close() in page context to make it a no-op
-    wc.on("did-finish-load", () => {
-      if (wc.isDestroyed()) return;
-      wc.executeJavaScript("window.close = function() {};").catch(() => {});
-    });
-    wc.on("did-navigate-in-page", () => {
-      if (wc.isDestroyed()) return;
-      wc.executeJavaScript("window.close = function() {};").catch(() => {});
-    });
+    // window.close() neutralisation now lives in the tab preload base script
+    // (document-start, natively masked) instead of a visible late assignment.
 
     // Intercept window.open / target="_blank" — open as new internal tab
     wc.setWindowOpenHandler((details) => {

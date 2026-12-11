@@ -14,6 +14,7 @@ describe("InteractionRecorder", () => {
     const webContents = {
       isDestroyed: () => false,
       executeJavaScript,
+      send: vi.fn(),
       once: vi.fn(),
       on: vi.fn(),
       removeListener: vi.fn(),
@@ -30,12 +31,9 @@ describe("InteractionRecorder", () => {
     resolveInjection?.();
     await attaching;
 
-    expect(executeJavaScript).toHaveBeenCalledTimes(2);
-    expect(executeJavaScript).toHaveBeenNthCalledWith(
-      2,
-      "window.postMessage({type:'ar-interaction-control',recording:true},'*')",
-      true,
-    );
+    // Hook is injected once; the recording switch goes over IPC, not a page-visible postMessage.
+    expect(executeJavaScript).toHaveBeenCalledTimes(1);
+    expect(webContents.send).toHaveBeenCalledWith("ar:interaction-control", true);
     expect(webContents.on).toHaveBeenCalledWith("did-finish-load", expect.any(Function));
   });
 });
